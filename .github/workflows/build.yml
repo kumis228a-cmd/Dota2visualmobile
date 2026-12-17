@@ -6,28 +6,35 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
-      - uses: android-actions/setup-android@v3
-      - uses: gradle/actions/setup-gradle@v3
-        with:
-          gradle-version: 8.5
-      - name: Install Android SDK
-        run: |
-          yes | sdkmanager --licenses || true
-          sdkmanager "platforms;android-34" "build-tools;34.0.0"
-      - name: Generate Android project
-        run: |
-          mkdir -p app/src/main/java/com/example/dotaoverlay
-          mkdir -p app/src/main/res/layout
 
-          cat > settings.gradle << 'EOF'
-          pluginManagement {
+      - name: Install SDK and Gradle
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq unzip wget
+          export ANDROID_HOME=$HOME/android-sdk
+          mkdir -p $ANDROID_HOME/cmdline-tools
+          wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -O /tmp/cmdline.zip
+          unzip -q /tmp/cmdline.zip -d $ANDROID_HOME/cmdline-tools
+          mv $ANDROID_HOME/cmdline-tools/cmdline-tools $ANDROID_HOME/cmdline-tools/latest
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" > /dev/null
+          wget -q https://services.gradle.org/distributions/gradle-8.5-bin.zip -O /tmp/gradle.zip
+          unzip -q /tmp/gradle.zip -d $HOME
+
+      - name: Generate project files
+        run: |
+          python3 - << 'PYEOF'
+          import os
+          files = {
+          "settings.gradle": """pluginManagement {
               repositories {
                   google()
                   mavenCentral()
@@ -43,21 +50,15 @@ jobs:
           }
           rootProject.name = "DotaOverlay"
           include ':app'
-          EOF
-
-          cat > build.gradle << 'EOF'
-          plugins {
+          """,
+          "build.gradle": """plugins {
               id 'com.android.application' version '8.2.2' apply false
           }
-          EOF
-
-          cat > gradle.properties << 'EOF'
-          android.useAndroidX=false
+          """,
+          "gradle.properties": """android.useAndroidX=false
           org.gradle.jvmargs=-Xmx2048m
-          EOF
-
-          cat > app/build.gradle << 'EOF'
-          plugins {
+          """,
+          "app/build.gradle": """plugins {
               id 'com.android.application'
           }
           android {
@@ -75,28 +76,22 @@ jobs:
                   targetCompatibility JavaVersion.VERSION_17
               }
           }
-          EOF
-
-          cat > app/src/main/AndroidManifest.xml << 'EOF'
-          <?xml version="1.0" encoding="utf-8"?>
+          """,
+          "app/src/main/AndroidManifest.xml": """<?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
               <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-
               <queries>
                   <package android:name="com.dota2.mobile" />
               </queries>
-
               <application
                   android:allowBackup="true"
                   android:icon="@android:drawable/sym_def_app_icon"
                   android:label="Dota Overlay"
                   android:theme="@android:style/Theme.Material.NoActionBar">
-                  <activity
-                      android:name=".MainActivity"
-                      android:exported="true">
+                  <activity android:name=".MainActivity" android:exported="true">
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN" />
                           <category android:name="android.intent.category.LAUNCHER" />
@@ -112,10 +107,8 @@ jobs:
                   </service>
               </application>
           </manifest>
-          EOF
-
-          cat > app/src/main/res/layout/activity_main.xml << 'EOF'
-          <?xml version="1.0" encoding="utf-8"?>
+          """,
+          "app/src/main/res/layout/activity_main.xml": """<?xml version="1.0" encoding="utf-8"?>
           <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
               android:layout_width="match_parent"
               android:layout_height="match_parent"
@@ -123,7 +116,6 @@ jobs:
               android:background="#121214"
               android:padding="24dp"
               android:gravity="center">
-
               <TextView
                   android:layout_width="wrap_content"
                   android:layout_height="wrap_content"
@@ -132,7 +124,6 @@ jobs:
                   android:textSize="20sp"
                   android:textStyle="bold"
                   android:layout_marginBottom="16dp"/>
-
               <EditText
                   android:id="@+id/etPackage"
                   android:layout_width="match_parent"
@@ -142,21 +133,18 @@ jobs:
                   android:textColor="#FFFFFF"
                   android:text="com.dota2.mobile"
                   android:singleLine="true"/>
-
               <Button
                   android:id="@+id/btnLaunchAndMenu"
                   android:layout_width="match_parent"
                   android:layout_height="wrap_content"
                   android:layout_marginTop="20dp"
                   android:text="Запустить игру + открыть меню"/>
-
               <Button
                   android:id="@+id/btnOnlyMenu"
                   android:layout_width="match_parent"
                   android:layout_height="wrap_content"
                   android:layout_marginTop="10dp"
                   android:text="Только показать меню поверх"/>
-
               <Button
                   android:id="@+id/btnStopMenu"
                   android:layout_width="match_parent"
@@ -164,14 +152,11 @@ jobs:
                   android:layout_marginTop="10dp"
                   android:text="Закрыть меню"/>
           </LinearLayout>
-          EOF
-
-          cat > app/src/main/res/layout/floating_menu.xml << 'EOF'
-          <?xml version="1.0" encoding="utf-8"?>
+          """,
+          "app/src/main/res/layout/floating_menu.xml": """<?xml version="1.0" encoding="utf-8"?>
           <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
               android:layout_width="wrap_content"
               android:layout_height="wrap_content">
-
               <LinearLayout
                   android:id="@+id/menuCard"
                   android:layout_width="wrap_content"
@@ -179,7 +164,6 @@ jobs:
                   android:orientation="horizontal"
                   android:background="#F018181B"
                   android:padding="8dp">
-
                   <LinearLayout
                       android:id="@+id/dragHandle"
                       android:layout_width="120dp"
@@ -187,7 +171,6 @@ jobs:
                       android:orientation="vertical"
                       android:background="#141417"
                       android:padding="8dp">
-
                       <TextView
                           android:layout_width="match_parent"
                           android:layout_height="wrap_content"
@@ -197,7 +180,6 @@ jobs:
                           android:background="#2A2A30"
                           android:padding="6dp"
                           android:gravity="center"/>
-
                       <TextView
                           android:layout_width="match_parent"
                           android:layout_height="wrap_content"
@@ -206,21 +188,18 @@ jobs:
                           android:background="#26262E"
                           android:padding="8dp"
                           android:layout_marginTop="10dp"/>
-
                       <TextView
                           android:layout_width="match_parent"
                           android:layout_height="wrap_content"
                           android:text="Visuals"
                           android:textColor="#CCCCCC"
                           android:padding="8dp"/>
-
                       <TextView
                           android:layout_width="match_parent"
                           android:layout_height="wrap_content"
                           android:text="Objects"
                           android:textColor="#CCCCCC"
                           android:padding="8dp"/>
-
                       <TextView
                           android:layout_width="match_parent"
                           android:layout_height="wrap_content"
@@ -228,30 +207,25 @@ jobs:
                           android:textColor="#CCCCCC"
                           android:padding="8dp"/>
                   </LinearLayout>
-
                   <ScrollView
                       android:layout_width="250dp"
                       android:layout_height="wrap_content"
                       android:padding="10dp">
-
                       <LinearLayout
                           android:layout_width="match_parent"
                           android:layout_height="wrap_content"
                           android:orientation="vertical">
-
                           <Button
                               android:id="@+id/btnCollapse"
                               android:layout_width="wrap_content"
                               android:layout_height="36dp"
                               android:text="Свернуть"/>
-
                           <TextView
                               android:layout_width="wrap_content"
                               android:layout_height="wrap_content"
                               android:text="General"
                               android:textColor="#FFFFFF"
                               android:textSize="15sp"/>
-
                           <Switch
                               android:id="@+id/swEnablePlayer"
                               android:layout_width="wrap_content"
@@ -259,21 +233,18 @@ jobs:
                               android:text="Enable Player"
                               android:textColor="#DDDDDD"
                               android:checked="true"/>
-
                           <TextView
                               android:layout_width="wrap_content"
                               android:layout_height="wrap_content"
                               android:text="Value 1"
                               android:textColor="#DDDDDD"
                               android:layout_marginTop="8dp"/>
-
                           <SeekBar
                               android:id="@+id/sbAimbotValue"
                               android:layout_width="match_parent"
                               android:layout_height="wrap_content"
                               android:max="100"
                               android:progress="70"/>
-
                           <Switch
                               android:id="@+id/swSmooth"
                               android:layout_width="wrap_content"
@@ -281,32 +252,27 @@ jobs:
                               android:text="Smooth"
                               android:textColor="#DDDDDD"
                               android:checked="true"/>
-
                           <TextView
                               android:layout_width="wrap_content"
                               android:layout_height="wrap_content"
                               android:text="Value 2"
                               android:textColor="#DDDDDD"
                               android:layout_marginTop="8dp"/>
-
                           <SeekBar
                               android:id="@+id/sbSmoothValue"
                               android:layout_width="match_parent"
                               android:layout_height="wrap_content"
                               android:max="100"
                               android:progress="30"/>
-
                           <Button
                               android:id="@+id/btnColor"
                               android:layout_width="match_parent"
                               android:layout_height="wrap_content"
                               android:layout_marginTop="10dp"
                               android:text="Color Picker"/>
-
                       </LinearLayout>
                   </ScrollView>
               </LinearLayout>
-
               <Button
                   android:id="@+id/btnBubble"
                   android:layout_width="56dp"
@@ -314,10 +280,8 @@ jobs:
                   android:text="D"
                   android:visibility="gone"/>
           </FrameLayout>
-          EOF
-
-          cat > app/src/main/java/com/example/dotaoverlay/MainActivity.java << 'EOF'
-          package com.example.dotaoverlay;
+          """,
+          "app/src/main/java/com/example/dotaoverlay/MainActivity.java": """package com.example.dotaoverlay;
 
           import android.app.Activity;
           import android.content.Intent;
@@ -367,7 +331,7 @@ jobs:
 
               private boolean ensureOverlayPermission() {
                   if (!Settings.canDrawOverlays(this)) {
-                      Toast.makeText(this, "Разреши «Поверх других приложений»", Toast.LENGTH_LONG).show();
+                      Toast.makeText(this, "Разреши поверх других приложений", Toast.LENGTH_LONG).show();
                       Intent intent = new Intent(
                           Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                           Uri.parse("package:" + getPackageName())
@@ -401,10 +365,8 @@ jobs:
                   }
               }
           }
-          EOF
-
-          cat > app/src/main/java/com/example/dotaoverlay/FloatingMenuService.java << 'EOF'
-          package com.example.dotaoverlay;
+          """,
+          "app/src/main/java/com/example/dotaoverlay/FloatingMenuService.java": """package com.example.dotaoverlay;
 
           import android.app.Notification;
           import android.app.NotificationChannel;
@@ -421,7 +383,6 @@ jobs:
           import android.view.View;
           import android.view.WindowManager;
           import android.widget.Button;
-          import android.widget.SeekBar;
           import android.widget.Toast;
 
           public class FloatingMenuService extends Service {
@@ -488,21 +449,6 @@ jobs:
                   Button btnBubble = floatingView.findViewById(R.id.btnBubble);
                   Button btnColor = floatingView.findViewById(R.id.btnColor);
 
-                  SeekBar sb1 = floatingView.findViewById(R.id.sbAimbotValue);
-                  SeekBar sb2 = floatingView.findViewById(R.id.sbSmoothValue);
-
-                  sb1.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-                      public void onProgressChanged(SeekBar s, int p, boolean u) {}
-                      public void onStartTrackingTouch(SeekBar s) {}
-                      public void onStopTrackingTouch(SeekBar s) {}
-                  });
-
-                  sb2.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-                      public void onProgressChanged(SeekBar s, int p, boolean u) {}
-                      public void onStartTrackingTouch(SeekBar s) {}
-                      public void onStopTrackingTouch(SeekBar s) {}
-                  });
-
                   btnCollapse.setOnClickListener(v -> {
                       menuCard.setVisibility(View.GONE);
                       btnBubble.setVisibility(View.VISIBLE);
@@ -514,7 +460,7 @@ jobs:
                   });
 
                   btnColor.setOnClickListener(v ->
-                      Toast.makeText(this, "Выбор цвета (заглушка)", Toast.LENGTH_SHORT).show()
+                      Toast.makeText(this, "Выбор цвета", Toast.LENGTH_SHORT).show()
                   );
 
                   dragHandle.setOnTouchListener(new View.OnTouchListener() {
@@ -549,9 +495,31 @@ jobs:
                   }
               }
           }
-          EOF
+          """
+          }
+          for path, content in files.items():
+              full = os.path.join(os.getcwd(), path)
+              os.makedirs(os.path.dirname(full), exist_ok=True)
+              # remove leading spaces added by YAML block if any
+              lines = content.splitlines()
+              min_indent = 10
+              cleaned = []
+              for line in lines:
+                  if line.strip() == "":
+                      cleaned.append("")
+                  else:
+                      cleaned.append(line[min_indent:] if line.startswith(" " * min_indent) else line)
+              with open(full, "w") as f:
+                  f.write("\n".join(cleaned) + "\n")
+          with open("local.properties", "w") as f:
+              f.write(f"sdk.dir={os.environ['HOME']}/android-sdk\n")
+          PYEOF
+
       - name: Build APK
-        run: gradle assembleDebug
+        env:
+          ANDROID_HOME: /home/runner/android-sdk
+        run: $HOME/gradle-8.5/bin/gradle assembleDebug --no-daemon
+
       - uses: actions/upload-artifact@v4
         with:
           name: DotaOverlay-apk
